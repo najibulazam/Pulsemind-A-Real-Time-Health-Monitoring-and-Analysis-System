@@ -1,0 +1,23 @@
+# Backend (Python)
+backend/venv/
+backend/.env
+backend/ecg.db
+backend/**/__pycache__/
+backend/*.pyc
+
+# Frontend (Next.js)
+frontend/node_modules/
+frontend/.next/
+frontend/.env.local
+frontend/.env*.local
+
+# Hardware secrets
+hardware/**/secrets.h
+
+# Firebase
+firebase-service-account.json
+*.firebase-adminsdk*.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
