@@ -21,9 +21,14 @@
     - HTTP এর বদলে HTTPS (Vercel প্লেইন HTTP নেয় না) — WiFiClientSecure
       + setInsecure() ব্যবহার হচ্ছে (সার্টিফিকেট validation স্কিপ,
       শিক্ষামূলক প্রোজেক্টের জন্য গ্রহণযোগ্য trade-off)।
-    - SAMPLES_PER_BATCH 15 থেকে 625-এ বাড়ানো হয়েছে (~5 সেকেন্ড/ব্যাচ)
-      যাতে Firestore-এর ফ্রি write quota (দিনে ২০,০০০) ছাড়িয়ে না যায়।
-      দেখো DEPLOYMENT_PLAN.md এর Section ২।
+    - SAMPLES_PER_BATCH প্রথমে 625 করা হয়েছিল Firestore free write quota
+      বাঁচানোর জন্য, কিন্তু তাতে payload buffer (~25KB) + BearSSL TLS
+      buffer একসাথে ESP8266-এর সীমিত RAM (~40-50KB usable) এ আর জায়গা
+      পাচ্ছিল না — ফলে "connection failed" হচ্ছিল প্রতিবার। তাই এখন
+      150-এ নামানো হয়েছে (payload ~6KB) এবং setBufferSizes() দিয়ে
+      BearSSL-এর নিজের বাফারও ছোট করে দেওয়া হয়েছে। এর ফলে Firestore
+      write দিনে ~৭২,০০০ হবে (ফ্রি কোটার (২০,০০০) বেশি, কিন্তু Blaze
+      প্ল্যানে খরচ দিনে এক সেন্টেরও কম) — দেখো SETUP_GUIDE.md।
 */
 
 #include <ESP8266WiFi.h>
@@ -34,11 +39,20 @@
 // ---------- Sensor config ----------
 #define SENSORPIN A0
 #define SDN_PIN   D7        // GPIO13 — shutdown pin, always HIGH রাখা হচ্ছে
-#define SAMPLES_PER_BATCH 625   // ~5 সেকেন্ড/ব্যাচ @125Hz — Firestore free-tier write quota-র জন্য
+#define SAMPLES_PER_BATCH 150   // ~1.2 সেকেন্ড/ব্যাচ @125Hz — ESP8266 RAM + TLS handshake এর জন্য যথেষ্ট ছোট
 #define SAMPLE_DELAY_MS   8     // ~125Hz sample rate
+
+// TLS session resumption: প্রথমবার ফুল handshake হবে, তারপর একই সার্ভারের
+// সাথে পরের কানেকশনগুলো এই session ব্যবহার করে abbreviated (দ্রুত) handshake
+// করবে — ESP8266-এর ধীর CPU-তে এটাই সবচেয়ে বড় speed win।
+BearSSL::Session tlsSession;
 
 // ---------- Endpoint ----------
 const char* SERVER_PATH = "/api/data";
+
+// URL fixed থাকে বলে প্রতি ব্যাচে নতুন String allocate না করে একবারই বানানো হচ্ছে
+// (Arduino String বারবার allocate/free করলে heap fragment হয়)
+char serverUrl[96];
 
 struct Reading {
   unsigned long millisTs;
@@ -89,13 +103,15 @@ void sendBatch() {
 
   WiFiClientSecure client;
   client.setInsecure();  // সার্টিফিকেট validation স্কিপ (ESP8266-এ পূর্ণ root-CA store রাখা জটিল)
+  client.setBufferSizes(2048, 1024);  // ডিফল্ট BearSSL বাফার (~32KB) অনেক বড়, ESP8266 RAM-এ চাপ ফেলে — ছোট করা হলো
+  client.setSession(&tlsSession);  // আগের handshake-এর session থাকলে সেটা reuse করবে (দ্রুত reconnect)
+
+  Serial.printf("Free heap before request: %u bytes\n", ESP.getFreeHeap());
 
   HTTPClient http;
-  String url = String("https://") + SERVER_HOST + SERVER_PATH;
-
-  http.begin(client, url);
+  http.begin(client, serverUrl);
   http.addHeader("Content-Type", "application/json");
-  http.setTimeout(8000);
+  http.setTimeout(20000);  // Vercel cold start + ESP8266-এর ধীর TLS handshake মিলিয়ে ৮ সেকেন্ড অনেক সময় কম পড়ে
 
   int httpCode = http.POST(payload);
   if (httpCode > 0) {
@@ -112,6 +128,8 @@ void setup() {
 
   pinMode(SDN_PIN, OUTPUT);
   digitalWrite(SDN_PIN, HIGH);  // চিপকে সবসময় active mode এ রাখা
+
+  snprintf(serverUrl, sizeof(serverUrl), "https://%s%s", SERVER_HOST, SERVER_PATH);
 
   connectWiFi();
 }
