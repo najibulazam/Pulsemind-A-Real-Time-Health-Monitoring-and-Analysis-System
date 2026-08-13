@@ -3,6 +3,7 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
+import { ArrowLeft, Download } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import { fetchSharedReport, type SharedReportData } from "@/lib/api";
 import { useLanguage } from "@/lib/LanguageContext";
@@ -28,15 +29,15 @@ export default function SharedReportPage({ params }: { params: Promise<{ id: str
 
       <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-6">
         <div className="flex items-center justify-between">
-          <Link href="/" className="btn btn-ghost btn-sm text-emerald-400">
-            ← {t("backToDashboard")}
+          <Link href="/" className="btn btn-ghost btn-sm text-emerald-400 flex items-center gap-1">
+            <ArrowLeft className="w-4 h-4" /> {t("backToDashboard")}
           </Link>
           {report && (
             <button
               onClick={() => generatePdfReport("share-report-printable", `ECG_Report_${report.id}.pdf`)}
-              className="btn btn-emerald btn-sm bg-emerald-600 text-white"
+              className="btn btn-emerald btn-sm bg-emerald-600 text-white flex items-center gap-1"
             >
-              📥 {t("exportPdf")}
+              <Download className="w-4 h-4" /> {t("exportPdf")}
             </button>
           )}
         </div>
