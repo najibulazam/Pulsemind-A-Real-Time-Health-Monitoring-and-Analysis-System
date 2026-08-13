@@ -20,65 +20,76 @@ export default function EcgMonitor({ readings, status }: EcgMonitorProps) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
 
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
+    const draw = () => {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
 
-    const width = rect.width;
-    const height = rect.height;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = BG_COLOR;
-    ctx.fillRect(0, 0, width, height);
+      const width = rect.width;
+      const height = rect.height;
 
-    ctx.strokeStyle = GRID_COLOR;
-    ctx.lineWidth = 1;
-    const gridSize = 20;
-    for (let x = 0; x < width; x += gridSize) {
+      ctx.fillStyle = BG_COLOR;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.strokeStyle = GRID_COLOR;
+      ctx.lineWidth = 1;
+      const gridSize = 20;
+      for (let x = 0; x < width; x += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      for (let y = 0; y < height; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      if (readings.length < 2) return;
+
+      const visibleCount = Math.min(readings.length, Math.floor(width / 2));
+      const visible = readings.slice(readings.length - visibleCount);
+
+      const values = visible.map((r) => r.value);
+      const minVal = Math.min(...values);
+      const maxVal = Math.max(...values);
+      const range = Math.max(maxVal - minVal, 10);
+
+      const padding = height * 0.15;
+      const plotHeight = height - padding * 2;
+
+      ctx.strokeStyle = TRACE_COLOR;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = TRACE_COLOR;
+      ctx.shadowBlur = 6;
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+
+      visible.forEach((r, i) => {
+        const x = (i / (visibleCount - 1)) * width;
+        const normalized = (r.value - minVal) / range;
+        const y = height - padding - normalized * plotHeight;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
       ctx.stroke();
-    }
-    for (let y = 0; y < height; y += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
+      ctx.shadowBlur = 0;
+    };
 
-    if (readings.length < 2) return;
+    draw();
 
-    const visibleCount = Math.min(readings.length, Math.floor(width / 2));
-    const visible = readings.slice(readings.length - visibleCount);
+    // লেআউট রিফ্লো/orientation change/mobile drawer খোলা-বন্ধ হলেও canvas ঠিকভাবে rescale করে redraw করে
+    const resizeObserver = new ResizeObserver(() => draw());
+    resizeObserver.observe(canvas);
 
-    const values = visible.map((r) => r.value);
-    const minVal = Math.min(...values);
-    const maxVal = Math.max(...values);
-    const range = Math.max(maxVal - minVal, 10);
-
-    const padding = height * 0.15;
-    const plotHeight = height - padding * 2;
-
-    ctx.strokeStyle = TRACE_COLOR;
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = TRACE_COLOR;
-    ctx.shadowBlur = 6;
-    ctx.beginPath();
-
-    visible.forEach((r, i) => {
-      const x = (i / (visibleCount - 1)) * width;
-      const normalized = (r.value - minVal) / range;
-      const y = height - padding - normalized * plotHeight;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    return () => resizeObserver.disconnect();
   }, [readings]);
 
   const statusColor =
@@ -89,7 +100,7 @@ export default function EcgMonitor({ readings, status }: EcgMonitorProps) {
   return (
     <div className="relative w-full h-full rounded-xl overflow-hidden border border-emerald-900/40 shadow-xl bg-black/40 backdrop-blur-md">
       <canvas ref={canvasRef} className="w-full h-full block" />
-      
+
       <div className="absolute top-3 left-4 flex items-center gap-2 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full border border-emerald-500/20">
         <span className="text-xs font-semibold text-emerald-400">{t("ecgWaveform")}</span>
       </div>
